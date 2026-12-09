@@ -96,7 +96,7 @@ In most tests, you're likely using Laravel's helpers such as `actingAs($user)` t
 
 ## Contributing
 
-Please see [CONTRIBUTING](CONTRIBUTING.md) for details.
+Please see [CONTRIBUTING](CONTRIBUTING.md) for details. If you're using AI tools, please also read our [AI policy](AI_POLICY.md).
 
 ### Security
 
