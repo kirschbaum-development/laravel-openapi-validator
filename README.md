@@ -1,13 +1,15 @@
 # Laravel OpenAPI Validator
 
-![Laravel Supported Versions](https://img.shields.io/badge/laravel-11.x/12.x/13.x-green.svg)
+![Laravel Supported Versions](https://img.shields.io/badge/laravel-12.x/13.x-green.svg)
 [![MIT Licensed](https://img.shields.io/badge/license-MIT-brightgreen.svg?style=flat-square)](LICENSE.md)
 
 Using an OpenAPI spec is a great way to create and share a contract to which your API adheres. This package will automatically verify both the request and response used in your integration and feature tests wherever the Laravel HTTP testing methods (`->get('/uri')`, etc) are used.
 
-Behind the scenes this package connects the [Laravel HTTP helpers](https://laravel.com/docs/8.x/http-tests) to [The PHP League's OpenAPI Validator](https://github.com/thephpleague/openapi-psr7-validator).
+Behind the scenes this package connects the [Laravel HTTP helpers](https://laravel.com/docs/13.x/http-tests) to [The PHP League's OpenAPI Validator](https://github.com/thephpleague/openapi-psr7-validator).
 
 ## Installation
+
+The package supports Laravel 12 on PHP 8.2–8.5 and Laravel 13 on PHP 8.3–8.6.
 
 You can install the package via composer:
 
