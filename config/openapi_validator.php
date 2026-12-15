@@ -13,5 +13,8 @@ return [
     | openapi.json).
     |
     */
-    'spec_path' => env('OPENAPI_PATH', base_path('openapi.yaml'))
+    'spec_path' => env('OPENAPI_PATH', base_path('openapi.yaml')),
+
+    // Extra Laravel route prefix not present in the OpenAPI server URL or path.
+    'api_prefix' => env('OPENAPI_API_PREFIX', ''),
 ];

@@ -40,6 +40,18 @@ and configure the path to the OpenAPI spec in `config/openapi_validator.php` to 
 
 After applying the trait to your test class, anytime you interact with an HTTP test method (`get`, `post`, `put`, `delete`, `postJson`, `call`, etc), the validator will validate both the request and the response.
 
+### Laravel route prefixes
+
+If Laravel serves `/api/v1/users` but your OpenAPI server URL and path together
+describe `/v1/users`, set `OPENAPI_API_PREFIX=/api` or configure
+`openapi_validator.api_prefix`. Keep calling `$this->get('/api/v1/users')` in
+your tests. Only the path used for validation changes, even when validating
+just the response.
+
+Set only the extra Laravel prefix. It is removed once at a path segment
+boundary, so `/api` doesn't match `/apiary`. If the full route already matches
+the spec (including `servers.url`), leave this setting empty, the default.
+
 ### Skipping Validation
 
 Especially when initially writing tests (such as in TDD), it can be helpful to turn off the request or response validation until the tests are closer to complete. You can do so as follows:

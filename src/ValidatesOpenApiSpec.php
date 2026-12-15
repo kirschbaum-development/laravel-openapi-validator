@@ -13,6 +13,7 @@ use League\OpenAPIValidation\PSR7\OperationAddress;
 use League\OpenAPIValidation\PSR7\ValidatorBuilder;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\TestCase as PHPunit;
+use Psr\Http\Message\ServerRequestInterface;
 use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
 use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
@@ -230,7 +231,7 @@ trait ValidatesOpenApiSpec
     protected function validateRequest(SymfonyRequest $request): OperationAddress
     {
         if ($this->shouldSkipRequestValidation()) {
-            $psr7Request = $this->getPsr7Factory()->createRequest($request);
+            $psr7Request = $this->createOpenApiRequest($request);
 
             return new OperationAddress($psr7Request->getUri()->getPath(), strtolower($request->getMethod()));
         }
@@ -240,7 +241,7 @@ trait ValidatesOpenApiSpec
         try {
             return $this->getOpenApiValidatorBuilder()
                 ->getRequestValidator()
-                ->validate($this->getPsr7Factory()->createRequest($authenticatedRequest));
+                ->validate($this->createOpenApiRequest($authenticatedRequest));
         } catch (AddressValidationFailed $e) {
             $this->handleAddressValidationFailed($e, $request->getContent());
         }
@@ -285,6 +286,30 @@ trait ValidatesOpenApiSpec
             print_r('Key: ' . implode(' -> ', $previous->dataBreadCrumb()->buildChain()));
         }
         PHPUnit::fail($exception->getMessage());
+    }
+
+    /**
+     * Match the spec path without changing the request dispatched to Laravel.
+     */
+    private function createOpenApiRequest(SymfonyRequest $request): ServerRequestInterface
+    {
+        $psr7Request = $this->getPsr7Factory()->createRequest($request);
+        $prefix = '/' . trim((string) config('openapi_validator.api_prefix'), '/');
+
+        if ($prefix === '/') {
+            return $psr7Request;
+        }
+
+        $uri = $psr7Request->getUri();
+        $path = $uri->getPath();
+
+        if ($path === $prefix || str_starts_with($path, $prefix . '/')) {
+            $specPath = substr($path, strlen($prefix)) ?: '/';
+
+            return $psr7Request->withUri($uri->withPath($specPath));
+        }
+
+        return $psr7Request;
     }
 
     /**
