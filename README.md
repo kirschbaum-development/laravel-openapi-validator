@@ -1,4 +1,4 @@
-# Laravel OpenAPI Validator
+![Laravel OpenAPI Validator](screenshots/laravel-openapi-validator.png "Laravel OpenAPI Validator")
 
 ![Laravel Supported Versions](https://img.shields.io/badge/laravel-12.x/13.x-green.svg)
 [![MIT Licensed](https://img.shields.io/badge/license-MIT-brightgreen.svg?style=flat-square)](LICENSE)
