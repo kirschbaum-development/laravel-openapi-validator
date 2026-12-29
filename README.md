@@ -130,10 +130,6 @@ Please see [CONTRIBUTING](CONTRIBUTING.md) for details. If you're using AI tools
 
 If you discover any security related issues, please email security@kirschbaumdevelopment.com instead of using the issue tracker.
 
-## Credits
-
-- [Zack Teska](https://github.com/zerodahero)
-
 ## Sponsorship
 
 Development of this package is sponsored by Kirschbaum Development Group, a developer driven company focused on problem solving, team building, and community. Learn more [about us](https://kirschbaumdevelopment.com) or [join us](https://careers.kirschbaumdevelopment.com)!
