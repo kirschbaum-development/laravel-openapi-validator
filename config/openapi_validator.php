@@ -10,7 +10,8 @@ return [
     |--------------------------------------------------------------------------
     |
     | This is the path to the OpenAPI spec (likely openapi.yaml, openapi.yml, or
-    | openapi.json).
+    | openapi.json). It can also be an http(s) URL that ends in one of those
+    | extensions.
     |
     */
     'spec_path' => env('OPENAPI_PATH', base_path('openapi.yaml')),

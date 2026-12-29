@@ -91,13 +91,17 @@ class ValidatesResponsesTest extends TestCase
         $response = new JsonResponse(['message' => 12], 201);
 
         try {
-            $result = $this->validateResponse(new OperationAddress('/test', 'get'), $response);
+            $this->validateResponse(new OperationAddress('/test', 'get'), $response);
         } catch (AssertionFailedError $exception) {
             ob_clean();
             // This validator fails the test for us.
             // Double check it came from our handler.
             // Using contains to ensure backwards compatibility in case the trace changes due to phpunit or otherwise.
             $this->assertContains('handleAddressValidationFailed', array_column($exception->getSerializableTrace(), 'function'));
+
+            return;
         }
+
+        $this->fail('The keyword mismatch was not reported.');
     }
 }

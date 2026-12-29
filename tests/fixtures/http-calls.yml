@@ -1,0 +1,88 @@
+openapi: "3.0.0"
+
+info:
+  title: Spec for requests that go through the whole Laravel HTTP helper
+  version: "1.0"
+
+paths:
+  /old:
+    get:
+      responses:
+        '302':
+          description: Moved
+  /item:
+    put:
+      responses:
+        '200':
+          description: OK
+  /new:
+    get:
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: OK
+  /form:
+    parameters:
+      - name: page
+        in: query
+        schema:
+          type: integer
+    patch: &form
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required:
+                - name
+                - born
+              properties:
+                name:
+                  type: string
+                born:
+                  type: string
+                age:
+                  type: integer
+                scores:
+                  type: array
+                  items:
+                    type: integer
+      responses:
+        '200':
+          description: OK
+    post: *form
+  /upload:
+    patch: &upload
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - name
+                - file
+              properties:
+                name:
+                  type: string
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: OK
+    post: *upload
+  /stream:
+    get:
+      responses:
+        '200':
+          description: OK
+          content:
+            text/plain:
+              schema:
+                type: string

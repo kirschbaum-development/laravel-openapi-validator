@@ -5,18 +5,28 @@ namespace Kirschbaum\OpenApiValidator;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Foundation\Testing\Concerns\MakesHttpRequests;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use Kirschbaum\OpenApiValidator\Exceptions\UnknownParserForFileTypeException;
 use Kirschbaum\OpenApiValidator\Exceptions\UnknownSpecFileTypeException;
 use League\OpenAPIValidation\PSR7\Exception\Validation\AddressValidationFailed;
+use League\OpenAPIValidation\PSR7\Exception\Validation\InvalidBody;
 use League\OpenAPIValidation\PSR7\OperationAddress;
+use League\OpenAPIValidation\PSR7\SpecFinder;
 use League\OpenAPIValidation\PSR7\ValidatorBuilder;
+use League\OpenAPIValidation\PSR7\Validators\PathValidator;
+use League\OpenAPIValidation\PSR7\Validators\QueryArgumentsValidator;
+use League\OpenAPIValidation\PSR7\Validators\SecurityValidator;
+use League\OpenAPIValidation\PSR7\Validators\ValidatorChain;
+use League\OpenAPIValidation\Schema\Exception\SchemaMismatch;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\TestCase as PHPunit;
 use Psr\Http\Message\ServerRequestInterface;
+use Stringable;
 use Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory;
 use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 trait ValidatesOpenApiSpec
 {
@@ -40,13 +50,13 @@ trait ValidatesOpenApiSpec
         if (! isset($this->openApiValidatorBuilder)) {
             $specType = $this->getSpecFileType();
 
-            if ($specType === 'json') {
-                $this->openApiValidatorBuilder = (new ValidatorBuilder())->fromJsonFile($this->getOpenApiSpecPath());
-            } elseif ($specType === 'yaml') {
-                $this->openApiValidatorBuilder = (new ValidatorBuilder())->fromYamlFile($this->getOpenApiSpecPath());
-            } else {
+            if (! in_array($specType, ['json', 'yaml'])) {
                 throw new UnknownParserForFileTypeException("Unknown parser for file type {$specType}");
             }
+
+            $this->openApiValidatorBuilder = (new ValidatorBuilder())->setSchemaFactory(
+                new SpecSchemaFactory($this->getOpenApiSpecPath(), $specType)
+            );
         }
 
         return $this->openApiValidatorBuilder;
@@ -83,21 +93,26 @@ trait ValidatesOpenApiSpec
 
         $request = Request::createFromBase($symfonyRequest);
 
-        $address = $this->validateRequest($request);
+        // The kernel only turns this on once it handles a request, but we validate before that.
+        $request->enableHttpMethodParameterOverride();
 
-        $response = $kernel->handle($request);
+        try {
+            $address = $this->validateRequest($request);
+
+            $response = $kernel->handle($request);
+
+            $kernel->terminate($request, $response);
+
+            $this->validateResponse($address, $response);
+        } finally {
+            $this->skipResponseValidation = false;
+        }
 
         if ($this->followRedirects) {
             $response = $this->followRedirects($response);
         }
 
-        $kernel->terminate($request, $response);
-
-        $testResponse = $this->createTestResponse($response, $request);
-
-        $this->validateResponse($address, $testResponse->baseResponse);
-
-        return $testResponse;
+        return $this->createTestResponse($response, $request);
     }
 
     /**
@@ -138,7 +153,7 @@ trait ValidatesOpenApiSpec
      */
     public function skipResponseCode(...$responseCodes)
     {
-        $this->responseCodesToSkip = array_merge($this->responseCodesToSkip ?? [], $responseCodes);
+        $this->responseCodesToSkip = array_merge($this->responseCodesToSkip ?? ['5\d\d'], Arr::flatten($responseCodes));
 
         return $this;
     }
@@ -149,6 +164,10 @@ trait ValidatesOpenApiSpec
     protected function getResponseCodesToSkipRegex(): string
     {
         $codes = $this->responseCodesToSkip ?? ['5\d\d'];
+
+        if (! $codes) {
+            return '/(?!)/'; // Matches nothing, whereas an empty regex matches every code.
+        }
 
         return '/' . implode('|', array_map(function ($code) {
             return "({$code})";
@@ -184,7 +203,7 @@ trait ValidatesOpenApiSpec
     }
 
     /**
-     * Gets the openapi.yaml path.
+     * Gets the path or URL of the OpenAPI spec.
      */
     protected function getOpenApiSpecPath(): string
     {
@@ -199,6 +218,10 @@ trait ValidatesOpenApiSpec
     protected function getSpecFileType(): string
     {
         $type = strtolower(Str::afterLast($this->getOpenApiSpecPath(), '.'));
+
+        if ($type === 'yml') {
+            return 'yaml';
+        }
 
         if (! $type || ! in_array($type, ['json', 'yaml'])) {
             throw new UnknownSpecFileTypeException("Expected json or yaml type OpenAPI spec, got {$type}");
@@ -239,9 +262,7 @@ trait ValidatesOpenApiSpec
         $authenticatedRequest = $this->getAuthenticatedRequest($request);
 
         try {
-            return $this->getOpenApiValidatorBuilder()
-                ->getRequestValidator()
-                ->validate($this->createOpenApiRequest($authenticatedRequest));
+            return $this->validateOpenApiRequest($this->createOpenApiRequest($authenticatedRequest), $request);
         } catch (AddressValidationFailed $e) {
             $this->handleAddressValidationFailed($e, $request->getContent());
         }
@@ -256,13 +277,20 @@ trait ValidatesOpenApiSpec
             return;
         }
 
+        // A streamed response only sends its content once, so read a clone and let the test replay the result.
+        $psr7Response = $this->getPsr7Factory()->createResponse(clone $response);
+
+        if ($response instanceof StreamedResponse) {
+            $content = (string) $psr7Response->getBody();
+            $response->setCallback(function () use ($content) {
+                echo $content;
+            });
+        }
+
         try {
             $this->getOpenApiValidatorBuilder()
                 ->getResponseValidator()
-                ->validate(
-                    $address,
-                    $this->getPsr7Factory()->createResponse($response)
-                );
+                ->validate($address, $psr7Response);
         } catch (AddressValidationFailed $e) {
             $this->handleAddressValidationFailed($e, $response->getContent());
         }
@@ -285,7 +313,24 @@ trait ValidatesOpenApiSpec
             print_r($previous->getMessage() . PHP_EOL);
             print_r('Key: ' . implode(' -> ', $previous->dataBreadCrumb()->buildChain()));
         }
-        PHPUnit::fail($exception->getMessage());
+
+        $reason = $exception;
+
+        while ($reason->getPrevious()) {
+            $reason = $reason->getPrevious();
+        }
+
+        $message = $exception->getMessage();
+
+        if ($reason !== $exception) {
+            $message .= PHP_EOL . $reason->getMessage();
+        }
+
+        if ($reason instanceof SchemaMismatch && $reason->dataBreadCrumb()) {
+            $message .= PHP_EOL . 'Key: ' . implode(' -> ', $reason->dataBreadCrumb()->buildChain());
+        }
+
+        PHPUnit::fail($message);
     }
 
     /**
@@ -294,6 +339,11 @@ trait ValidatesOpenApiSpec
     private function createOpenApiRequest(SymfonyRequest $request): ServerRequestInterface
     {
         $psr7Request = $this->getPsr7Factory()->createRequest($request);
+
+        if ($this->isFormWithoutRawBody($request)) {
+            $psr7Request = $this->addFormBody($psr7Request, $request);
+        }
+
         $prefix = '/' . trim((string) config('openapi_validator.api_prefix'), '/');
 
         if ($prefix === '/') {
@@ -310,6 +360,74 @@ trait ValidatesOpenApiSpec
         }
 
         return $psr7Request;
+    }
+
+    /**
+     * Laravel's post(), put() and patch() helpers pass form fields and files without a raw body.
+     */
+    private function isFormWithoutRawBody(SymfonyRequest $request): bool
+    {
+        if ($request->getContent() !== '') {
+            return false;
+        }
+
+        $contentType = $request->headers->get('Content-Type');
+
+        // PATCH is the one method Symfony doesn't give a default form content type.
+        return $contentType === null
+            ? $request->request->count() + $request->files->count() > 0
+            : Str::startsWith($contentType, 'application/x-www-form-urlencoded');
+    }
+
+    /**
+     * Describes the form the way a real client would send it, which is what the validator reads.
+     */
+    private function addFormBody(ServerRequestInterface $psr7Request, SymfonyRequest $request): ServerRequestInterface
+    {
+        $fields = $request->request->all();
+
+        array_walk_recursive($fields, function (&$value) {
+            $value = $value instanceof Stringable ? (string) $value : $value;
+        });
+
+        $psr7Request = $psr7Request->withParsedBody($fields);
+
+        if ($request->files->count() > 0) {
+            return $psr7Request->withHeader('Content-Type', 'multipart/form-data');
+        }
+
+        return $psr7Request
+            ->withHeader('Content-Type', 'application/x-www-form-urlencoded')
+            ->withBody((new Psr17Factory())->createStream(http_build_query($fields)));
+    }
+
+    /**
+     * Rechecks a form the validator rejects using the original field types, followed by the checks it skipped.
+     */
+    private function validateOpenApiRequest(ServerRequestInterface $psr7Request, SymfonyRequest $request): OperationAddress
+    {
+        $validator = $this->getOpenApiValidatorBuilder()->getRequestValidator();
+
+        try {
+            return $validator->validate($psr7Request);
+        } catch (InvalidBody $e) {
+            $finder = new SpecFinder($validator->getSchema());
+            $contentType = 'application/x-www-form-urlencoded';
+            $formSpec = $finder->findBodySpec($e->getAddress())[$contentType] ?? null;
+
+            if (! $formSpec || $request->files->count() > 0 || ! $this->isFormWithoutRawBody($request)) {
+                throw $e;
+            }
+
+            (new ValidatorChain(
+                new FormValidator($formSpec, $contentType, $psr7Request->getParsedBody()),
+                new QueryArgumentsValidator($finder),
+                new PathValidator($finder),
+                new SecurityValidator($finder)
+            ))->validate($e->getAddress(), $psr7Request);
+
+            return $e->getAddress();
+        }
     }
 
     /**
